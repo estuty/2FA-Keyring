@@ -79,12 +79,12 @@
       <h2 id="threats">Threat model</h2>
       <h3>Defended</h3>
       <ul>
-        <li><b>Theft of the stored vault or a backup file.</b> Without the passphrase it's AES-GCM ciphertext. Guessing is slowed by 600,000 PBKDF2 rounds per attempt, and the app rejects passphrases shorter than 12 characters or ones that are easy to guess.</li>
+        <li><b>Theft of the stored vault or a backup file.</b> Without the passphrase it's AES-GCM ciphertext. Guessing is slowed by 600,000 PBKDF2 rounds per attempt. The app rejects passphrases shorter than 12 characters, and uses the zxcvbn-ts estimator, which knows common passwords, words, names, dates and keyboard patterns, to reject ones that are easy to guess. It can also suggest a passphrase of five random words.</li>
         <li><b>Tampering with the stored vault or a backup.</b> AES-GCM authenticates the data, so any modified byte makes decryption fail instead of producing altered keys.</li>
         <li><b>Breach of the host, or data collection.</b> The host only serves public files and never receives your keys or passphrase, and the app cannot make network requests.</li>
-        <li><b>Compromised third-party services.</b> No CDN, tag manager or analytics service is used. The one bundled third-party library, jsQR (Apache-2.0, for reading QR codes), and the fonts (SIL OFL) are copied into the repository and served from this site, so they change only when the repository does.</li>
+        <li><b>Compromised third-party services.</b> No CDN, tag manager or analytics service is used. The bundled third-party libraries, jsQR (Apache-2.0, for reading QR codes) and zxcvbn-ts (MIT, for rating new passphrases), and the fonts (SIL OFL) are copied into the repository and served from this site, so they change only when the repository does.</li>
         <li><b>Clickjacking.</b> The app refuses to run when it's loaded inside a frame.</li>
-        <li><b>Unattended unlocked sessions.</b> The vault locks after 5 minutes without activity by default (1, 5 or 15 minutes, or never), and can also lock as soon as you switch tabs. Locking drops the decrypted keys and the encryption key from the page.</li>
+        <li><b>Unattended unlocked sessions.</b> By default the vault locks after 2 minutes without activity (1, 2, 5 or 15 minutes, or never) and as soon as you switch to another tab or app. Codes stay hidden until you click one. Locking drops the decrypted keys and the encryption key from the page.</li>
         <li><b>Insecure connections.</b> The app refuses to run outside a secure context (HTTPS or localhost).</li>
       </ul>
       <h3>Not defended</h3>
@@ -105,7 +105,7 @@
         <li><b>The host's request logs.</b> Loading any website tells its host your IP address, browser type, the time and which files were requested. For <code>2fa-keyring.com</code>, that's Cloudflare. These requests carry nothing you type or store in the app.</li>
         <li><b>Browser spell check and translation.</b> Some browsers can send text you type to a cloud service, such as Chrome's enhanced spell check or Edge's Microsoft Editor, or translate a page through an online service. The app turns spell check, autocorrect and translation off for all its fields, so service names, accounts and keys aren't sent this way.</li>
         <li><b>Password managers.</b> Your browser may offer to save your vault passphrase. If you accept and your browser syncs passwords, the passphrase is protected by that account. Decide whether that's what you want.</li>
-        <li><b>Clipboard history.</b> A copied code can be kept by clipboard history or cloud clipboard sync (for example Windows' <kbd>Win</kbd>+<kbd>V</kbd> history). Codes expire within their period, but turn off clipboard sync if this matters to you.</li>
+        <li><b>Clipboard history.</b> A copied code can be kept by clipboard history or cloud clipboard sync (for example Windows' <kbd>Win</kbd>+<kbd>V</kbd> history). Codes expire within their period, and the app clears a copied code from the clipboard after 30 seconds while its page is in front, but it can't reach clipboard history. Turn off clipboard sync if this matters to you.</li>
       </ul>
 
       <h2 id="crypto">Cryptography</h2>
@@ -124,12 +124,12 @@
 
       <h2 id="storage">Storage and memory</h2>
       <ul>
-        <li><b>On disk:</b> one <code>localStorage</code> entry holds the encrypted vault: format version, salt, iteration count, IV and ciphertext. A second entry holds non-secret preferences: auto-lock time, the lock-on-tab-switch option, the date of your last backup and how many changes you've made since.</li>
+        <li><b>On disk:</b> one <code>localStorage</code> entry holds the encrypted vault: format version, salt, iteration count, IV and ciphertext. A second entry holds non-secret preferences: auto-lock time, the lock-on-tab-switch, hide-codes and clear-clipboard options, the date of your last backup and how many changes you've made since.</li>
         <li><b>The demo:</b> the demo vault exists only in the page's memory. It never reads or writes the stored vault or preferences.</li>
         <li><b>Imports:</b> QR images and Google Authenticator exports are decoded inside the page. Images aren't uploaded or kept.</li>
         <li><b>In memory while unlocked:</b> the decrypted key list and the non-extractable AES key. Both are dropped when the vault locks.</li>
         <li><b>Never stored:</b> your passphrase, or any key in plain text.</li>
-        <li><b>Clipboard:</b> copying puts only the current 6–8 digit code on the clipboard, which expires within its period. The setup key is only shown on screen when you ask for it.</li>
+        <li><b>Clipboard:</b> copying puts only the current 6–8 digit code on the clipboard, which expires within its period. After 30 seconds the app overwrites it, if the page is in front and the code may still be there. If you switched away in between, it only does so when your browser lets it check that the clipboard still holds the code, so it never wipes something else you copied. The setup key is only shown on screen when you ask for it.</li>
       </ul>
 
       <h2 id="csp">Content Security Policy</h2>
@@ -189,7 +189,9 @@ form-action 'none'; object-src 'none'; manifest-src 'none'; worker-src 'none'</c
 
       <h2 id="advice">Recommendations</h2>
       <ul>
-        <li>Use a passphrase of four or more random words that you don't use anywhere else.</li>
+        <li>Use a passphrase of five or more random words that you don't use anywhere else. <b>Suggest a passphrase</b> picks them for you.</li>
+        <li>Open the vault in a separate browser profile that has no other extensions installed. Extensions can read the pages you visit, so a profile kept just for the vault removes that risk.</li>
+        <li>Add each key's website in <b>Edit key</b>. The app shows it next to the code, so you can check you're on the real site before you type the code.</li>
         <li>Export an encrypted backup after adding keys, and again after changes.</li>
         <li>Save each service's recovery codes separately from this app, such as on paper in a safe place.</li>
         <li>Keep your browser and operating system up to date, and install only browser extensions you trust.</li>

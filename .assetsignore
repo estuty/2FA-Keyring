@@ -13,3 +13,5 @@ LICENSE
 VERSION
 CHANGELOG.md
 tests
+package.json
+package-lock.json

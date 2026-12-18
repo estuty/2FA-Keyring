@@ -2,7 +2,8 @@
 # on every push to main, then checks that the security headers are live.
 #
 # Needs two repository secrets (Settings → Secrets and variables → Actions):
-#   CLOUDFLARE_API_TOKEN   an API token made from the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_API_TOKEN   a custom API token limited to this account with Workers Scripts: Edit
+#                          (see README.md, Publishing), with an expiry date
 #   CLOUDFLARE_ACCOUNT_ID  your Cloudflare account ID
 # Until both exist, the workflow skips the deploy instead of failing.
 name: Deploy to Cloudflare
@@ -59,6 +60,12 @@ jobs:
         if: steps.creds.outputs.ok == 'true'
         run: node tests/run.js
 
+      # Installs the exact Wrangler version and dependencies in package-lock.json, each checked
+      # against its recorded hash, before any Cloudflare credentials are in the environment.
+      - name: Install Wrangler from the lockfile
+        if: steps.creds.outputs.ok == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Stamp version and commit into pages
         if: steps.creds.outputs.ok == 'true'
         run: |
@@ -75,7 +82,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
-        run: npx --yes wrangler@4.151.1 deploy
+        run: npx --no-install wrangler deploy
 
       - name: Verify the live site
         if: steps.creds.outputs.ok == 'true'
@@ -99,7 +106,7 @@ jobs:
           }
           fail=0
           check "security headers present on /app/" has_headers || fail=1
-          for f in README.md SECURITY.md LICENSE VERSION CHANGELOG.md wrangler.jsonc _headers _redirects .assetsignore tests/run.js .github/workflows/deploy-cloudflare.yml; do
+          for f in README.md SECURITY.md LICENSE VERSION CHANGELOG.md wrangler.jsonc package.json package-lock.json _headers _redirects .assetsignore tests/run.js .github/workflows/deploy-cloudflare.yml; do
             check "/$f is not served" test "$(code "/$f")" = 404 || fail=1
           done
           check "security.txt is published" test "$(code /.well-known/security.txt)" = 200 || fail=1
