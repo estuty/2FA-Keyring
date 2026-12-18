@@ -134,6 +134,8 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:.8}
 .meter[data-level="2"] span{background:var(--warn)}
 .meter[data-level="3"] span,.meter[data-level="4"] span{background:var(--ok)}
 .strength{font-size:13px;color:var(--muted)}
+#strengthWrap .linkbtn,#setPass .field .linkbtn{justify-self:start;font-size:14px}
+.suggest{display:grid;gap:6px}
 #restoreBox,#damagedBox{display:grid;gap:12px;padding-top:16px;border-top:1px solid var(--line)}
 #restoreBox .linkbtn{justify-self:start}
 #restoreForm{display:grid;gap:14px}
@@ -187,6 +189,8 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:.8}
 .row .edit{grid-area:edit}
 .row.urgent .arc{stroke:var(--warn)}
 .row.urgent .digits,.row.urgent .sec{color:var(--warn)}
+.row.masked .digits{color:var(--muted)}
+.row.masked.urgent .digits{color:var(--muted)}
 
 .empty{display:grid;gap:12px;justify-items:center;text-align:center;padding:48px 24px 52px}
 .empty-ic{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:var(--accent-soft);color:var(--accent);margin-bottom:4px}
@@ -289,6 +293,7 @@ details[open] summary{margin-bottom:10px}
 .row .star:hover{color:var(--muted)}
 .row .star.on{color:#E0A100}
 .who .sub{display:flex;gap:8px;align-items:center;min-width:0;flex-wrap:wrap}
+.who .site{font:12px/1.3 var(--font-code);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .who .tag{font:600 11px/1 var(--font-code);letter-spacing:.04em;padding:3px 7px;border-radius:999px;background:var(--band);color:var(--muted);border:1px solid var(--line);white-space:nowrap}
 .vault-state[data-state="demo"]{color:var(--accent);background:var(--accent-soft);border-color:transparent}
 .vault-state[data-state="demo"]::before{background:var(--accent)}

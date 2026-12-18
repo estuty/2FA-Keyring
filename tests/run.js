@@ -1,13 +1,16 @@
 /*
  * 2FA Keyring unit tests. No dependencies: run with `node tests/run.js`.
- * Covers the TOTP core (RFC 6238 vectors, base32) and the Google Authenticator export decoder
- * with synthetic test data only.
+ * Covers the TOTP core (RFC 6238 vectors, base32), the Google Authenticator export decoder
+ * with synthetic test data only, and the passphrase and website checks (with the vendored zxcvbn-ts).
  */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
 const A = path.join(__dirname, "..", "assets");
+for (const n of ["core", "language-common", "language-en"]) vm.runInThisContext(fs.readFileSync(path.join(A, "vendor", "zxcvbn-ts", n + ".js"), "utf8"));
 vm.runInThisContext(fs.readFileSync(path.join(A, "totp.js"), "utf8") + "\n" + fs.readFileSync(path.join(A, "migration.js"), "utf8") +
-  "\nglobalThis.K={totpAt,base32Encode,base32Decode,parseOtpauth,parseMigrationUri,MigrationCollector,isMigrationUri};");
+  "\n" + fs.readFileSync(path.join(A, "checks.js"), "utf8") +
+  "\nglobalThis.K={totpAt,base32Encode,base32Decode,parseOtpauth,parseMigrationUri,MigrationCollector,isMigrationUri," +
+  "passphraseStrength,generatePassphrase,passphraseWords,randomBelow,normSite,zxcvbnReady,PASS_MIN,PASS_WORDS};");
 const K = globalThis.K;
 let pass = 0, fail = 0;
 function ok(c, msg) { if (c) pass++; else { fail++; console.log("FAIL:", msg); } }
@@ -86,6 +89,37 @@ const S3 = Buffer.from("12345678901234567890123456789012");    // RFC 6238 SHA-2
   throwsUser(() => K.parseMigrationUri("otpauth-migration://offline?foo=bar"), "missing data");
   throwsUser(() => K.parseMigrationUri(exportUri([{ secret: S1, name: "a", issuer: "A" }], 2, 5)), "impossible part number");
   throwsUser(() => K.parseMigrationUri("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"), "single-account link isn't an export");
+
+  /* passphrase strength (zxcvbn-ts) */
+  ok(K.zxcvbnReady(), "zxcvbn-ts loaded from assets/vendor");
+  const weak = ["Summer2024!!", "Password1234", "qwertyuiop12", "aaaaaaaaaaaaaaaa", "2fa-keyring-vault", "iloveyou2024!", "Tr0ub4dor&3"];
+  for (const p of weak) ok(!K.passphraseStrength(p).ok, "rejects weak passphrase " + p);
+  ok(K.passphraseStrength("Summer2024!!").level <= 2, "Summer2024!! no longer rates Good");
+  const strong = ["correct horse battery staple", "quartz vivid elbow mango tundra", "my cat Biscuit hates the 7:15 bus"];
+  for (const p of strong) ok(K.passphraseStrength(p).ok, "accepts strong passphrase " + p);
+  ok(!K.passphraseStrength("Xk9#mQ2!").ok, "rejects strong but short passphrase");
+  ok(K.passphraseStrength("").level === 0, "empty passphrase is level 0");
+  /* passphrase generator */
+  const words = K.passphraseWords();
+  ok(words.length === 7776 && words[0] === "abacus" && words[7775] === "zoom", "EFF large word list bundled");
+  for (let i = 0; i < 20; i++) {
+    const g = K.generatePassphrase();
+    const parts = g.split("-");
+    ok(parts.length === K.PASS_WORDS && parts.every(w => words.includes(w)), "generated passphrase uses five list words: " + g);
+    ok(K.passphraseStrength(g).ok, "generated passphrase passes the check: " + g);
+  }
+  let seq = [0xffffffff, 0xfffffff0, 7776 * 3 + 5]; // the first two are above the unbiased limit and must be skipped
+  ok(K.randomBelow(7776, () => seq.shift()) === 5 && seq.length === 0, "random index rejects biased values");
+  ok(K.generatePassphrase(3, () => 0) === "abacus-abacus-abacus", "generator uses the given random source");
+  /* account websites */
+  ok(K.normSite("") === "", "empty website allowed");
+  ok(K.normSite("GitHub.com") === "github.com", "website lowercased");
+  ok(K.normSite("https://www.github.com/login?x=1") === "github.com", "website reduced to the host without www");
+  ok(K.normSite("  accounts.google.com. ") === "accounts.google.com", "trailing dot and spaces removed");
+  ok(K.normSite("bücher.example") === "xn--bcher-kva.example", "international domain stored as punycode");
+  for (const bad of ["localhost", "github", "192.168.1.1", "javascript:alert(1)", "https://user:pw@github.com", "github.com:8443", "exa mple.com", "ftp://github.com"]) {
+    throwsUser(() => K.normSite(bad), "rejects website " + bad);
+  }
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

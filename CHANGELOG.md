@@ -2,6 +2,24 @@
 
 All notable changes to 2FA Keyring. Versions follow [semantic versioning](https://semver.org/). The site footer shows the exact version and commit that is deployed.
 
+## 1.2.0 (unreleased)
+
+### Security
+- **Passphrase strength:** new passphrases are rated by the zxcvbn-ts estimator, which knows common passwords, words, names, dates and keyboard patterns, in place of the old character-type estimate. A passphrase needs zxcvbn's top score, so predictable choices like `Summer2024!!`, which the old meter rated "Good", are refused. The checker loads only when you create a vault or change the passphrase. Existing passphrases keep working.
+- **Suggest a passphrase:** creating a vault and changing the passphrase offer five random words from the EFF large word list (about 64 bits), picked with the browser's secure random generator.
+- **Codes hidden until clicked:** clicking a code shows it until the end of its period and copies it. Turn this off in Settings.
+- **Clipboard clearing:** a copied code is cleared from the clipboard after 30 seconds while the page is in front. If you switched away in between, it's only cleared when the browser lets the page confirm the clipboard still holds the code. Turn this off in Settings.
+- **Faster auto-lock by default:** 2 minutes without activity (new option), and lock when you switch tabs. These defaults apply in browsers without saved settings; saved settings are kept.
+- **Websites next to codes:** each key can store its website (Edit key → Website). It's shown under the name and in the copy message, so you can check you're on the real site.
+- **Pinned deploy tool:** Wrangler is installed from `package-lock.json` with `npm ci`, so every package is checked against a recorded hash, instead of being resolved fresh by `npx` on each deploy. Pull requests run a dry-run deploy to check it.
+
+### Changed
+- Security page: recommends a separate browser profile without other extensions for the vault, and describes the new defaults and clipboard behavior.
+- README: deploy token instructions use a custom token limited to Workers Scripts: Edit on one account, with an expiry date.
+
+### Compatibility
+- Existing vaults and backups open unchanged. The new optional `site` field is ignored by older versions.
+
 ## 1.1.1 (2026-10-16)
 
 ### Changed

@@ -40,4 +40,4 @@ The full model is on the website's security page (<https://2fa-keyring.com/secur
 
 - Keys are encrypted with AES-256-GCM under a key derived with PBKDF2-SHA256 (600,000 iterations, 16-byte random salt). Only the encrypted vault is stored, in the browser's `localStorage`.
 - Each page's Content Security Policy forbids network connections (`connect-src 'none'`) and allows scripts, styles and fonts only from the site itself.
-- There's no server-side code, no cookies, no analytics and no third-party services. The one bundled library (jsQR) and the fonts are served from the site itself. The host only sees ordinary requests for the site's files, but it does serve the code your browser runs, so a compromised deployment is in scope for reports.
+- There's no server-side code, no cookies, no analytics and no third-party services. The bundled libraries (jsQR, and zxcvbn-ts for rating new passphrases) and the fonts are served from the site itself. The host only sees ordinary requests for the site's files, but it does serve the code your browser runs, so a compromised deployment is in scope for reports.

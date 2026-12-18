@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="/app/app.css">
 <script src="/assets/vendor/jsQR.js" defer></script>
 <script src="/assets/totp.js" defer></script>
+<script src="/assets/checks.js" defer></script>
 <script src="/assets/migration.js" defer></script>
 <script src="/app/app.js" defer></script>
 </head>
@@ -77,7 +78,7 @@
         <ul class="assure">
           <li>AES-256-GCM encryption with a key derived from your passphrase</li>
           <li>Network connections blocked by your browser</li>
-          <li>Locks after 5 minutes without activity (you can change this)</li>
+          <li>Locks after 2 minutes without activity, and when you switch tabs (you can change this)</li>
         </ul>
       </div>
       <section class="lock-card" aria-labelledby="lockTitle">
@@ -92,6 +93,11 @@
           <div class="field" id="strengthWrap" hidden>
             <div class="meter" id="meter" aria-hidden="true"><span></span></div>
             <p class="strength" id="strength" aria-live="polite"></p>
+            <button class="linkbtn" id="suggestBtn" type="button">Suggest a passphrase</button>
+            <div class="suggest" id="suggestBox" hidden>
+              <p class="secret-reveal" id="suggestText"></p>
+              <p class="small muted">Filled in for you. Write it down and keep it somewhere safe until you know it by heart. Nobody can reset it for you.</p>
+            </div>
           </div>
           <div class="field" id="pass2Wrap" hidden>
             <label for="pass2">Confirm passphrase</label>
@@ -269,6 +275,7 @@
     <form id="editForm" autocomplete="off">
       <div class="field"><label for="eIssuer">Service</label><input id="eIssuer" maxlength="80" spellcheck="false" autocorrect="off" autocapitalize="off"></div>
       <div class="field"><label for="eLabel">Account</label><input id="eLabel" maxlength="120" spellcheck="false" autocorrect="off" autocapitalize="off"></div>
+      <div class="field"><label for="eSite">Website <span class="muted">(optional, for example github.com)</span></label><input id="eSite" maxlength="260" inputmode="url" spellcheck="false" autocorrect="off" autocapitalize="off"><p class="small muted">Shown next to the code, so you can check you're on the real site before you enter it.</p></div>
       <div class="field"><label for="eGroup">Group <span class="muted">(optional, for example Work or Personal)</span></label><input id="eGroup" maxlength="40" list="groupList" spellcheck="false" autocorrect="off" autocapitalize="off"><datalist id="groupList"></datalist></div>
       <label class="check" for="eFav"><input type="checkbox" id="eFav"><span>Show at the top as a favorite</span></label>
       <p class="small muted" id="eSpec"></p>
@@ -297,21 +304,36 @@
       <h3>Auto-lock</h3>
       <div class="field">
         <label for="sLock">Lock the vault after inactivity</label>
-        <select id="sLock"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="0">Never</option></select>
+        <select id="sLock"><option value="1">1 minute</option><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="0">Never</option></select>
       </div>
       <label class="check" for="sHidden"><input type="checkbox" id="sHidden"><span>Also lock as soon as I switch to another tab or app</span></label>
+    </section>
+    <section>
+      <h3>Codes on screen</h3>
+      <label class="check" for="sMask"><input type="checkbox" id="sMask"><span>Hide codes until I click them</span></label>
+      <label class="check" for="sClip"><input type="checkbox" id="sClip"><span>Clear a copied code from the clipboard after 30 seconds</span></label>
+      <p class="small muted">Your browser only allows clearing while this page is in front. Clipboard history on your device, like Windows' <kbd>Win</kbd>+<kbd>V</kbd>, may still keep a copy.</p>
     </section>
     <p class="note" id="setDemoNote" hidden>You're in the demo. Passphrase and erase settings apply to a real vault.</p>
     <section id="setPass">
       <h3>Change passphrase</h3>
       <form id="passForm" autocomplete="off">
         <div class="field"><label for="sNew">New passphrase</label><input id="sNew" type="password" autocomplete="new-password"></div>
+        <div class="field">
+          <div class="meter" id="sMeter" aria-hidden="true"><span></span></div>
+          <p class="strength" id="sStrength" aria-live="polite"></p>
+          <button class="linkbtn" id="sSuggestBtn" type="button">Suggest a passphrase</button>
+          <div class="suggest" id="sSuggestBox" hidden>
+            <p class="secret-reveal" id="sSuggestText"></p>
+            <p class="small muted">Filled in for you. Write it down and keep it somewhere safe until you know it by heart.</p>
+          </div>
+        </div>
         <div class="field"><label for="sNew2">Confirm new passphrase</label><input id="sNew2" type="password" autocomplete="new-password"></div>
         <p class="err" id="sErr" role="alert"></p>
         <p class="ok" id="sOk" role="status"></p>
         <div class="btns"><button class="btn" type="submit">Change passphrase</button></div>
       </form>
-      <p class="small muted">Use at least 12 characters. Several random words are easy to remember and hard to guess. Older backups still open with the passphrase they were made with.</p>
+      <p class="small muted">Use at least 12 characters. Five or more random words are easy to remember and hard to guess. Older backups still open with the passphrase they were made with.</p>
     </section>
     <section id="setErase">
       <h3>Erase vault</h3>

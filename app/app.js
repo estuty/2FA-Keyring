@@ -1,12 +1,15 @@
 /*
  * 2FA Keyring app.
- * Depends on /assets/totp.js (TOTP core), /assets/migration.js (Google Authenticator export decoder)
- * and /assets/vendor/jsQR.js (QR decoding). Everything runs in this page.
+ * Depends on /assets/totp.js (TOTP core), /assets/migration.js (Google Authenticator export decoder),
+ * /assets/checks.js (passphrase and website checks) and /assets/vendor/jsQR.js (QR decoding).
+ * The zxcvbn-ts strength estimator in /assets/vendor/zxcvbn-ts/ loads only when a new passphrase is chosen.
+ * Everything runs in this page.
  *
  * Storage (this browser only):
  *   keyring.vault.v1  encrypted envelope {app,v:1,kdf,iter,salt,iv,ct}. The ciphertext holds
- *                     {accounts:[...], savedAt}. Accounts may carry optional "group" and "fav".
- *   keyring.prefs.v1  non-secret settings: auto-lock, last backup time, changes since backup.
+ *                     {accounts:[...], savedAt}. Accounts may carry optional "group", "fav" and "site".
+ *   keyring.prefs.v1  non-secret settings: auto-lock, lock on tab switch, hide codes, clear clipboard,
+ *                     last backup time, changes since backup.
  * Keys are encrypted with AES-256-GCM using a key derived from the passphrase
  * (PBKDF2-SHA256, 600,000 iterations). The demo vault lives in memory only and never writes storage.
  */
@@ -32,7 +35,8 @@
   var C = 94.2478;
   var HERO_KEY = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
   var LS_VAULT = "keyring.vault.v1", LS_PREFS = "keyring.prefs.v1";
-  var MIN_PASS = 12;
+  var MIN_PASS = PASS_MIN;
+  var CLIP_CLEAR_MS = 30000;
   var PBKDF_ITER = 600000;
   var enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -54,7 +58,8 @@
 
   var S = { key: null, salt: null, iter: PBKDF_ITER, accounts: [], demo: false, open: false };
   var envelope = null;
-  var prefs = { autolock: 5, lastBackup: 0, lockHidden: false, changes: 0, nudgeHiddenAt: -1 };
+  /* Defaults for a browser with no saved settings. Saved settings are kept as they are. */
+  var prefs = { autolock: 2, lastBackup: 0, lockHidden: true, hideCodes: true, clearClipboard: true, changes: 0, nudgeHiddenAt: -1 };
   var lastActive = Date.now();
   var rows = new Map();
   var keyCache = new Map();
@@ -78,9 +83,11 @@
     if (p) {
       try {
         var o = JSON.parse(p);
-        if ([0, 1, 5, 15].indexOf(o.autolock) >= 0) prefs.autolock = o.autolock;
+        if ([0, 1, 2, 5, 15].indexOf(o.autolock) >= 0) prefs.autolock = o.autolock;
         if (Number.isFinite(o.lastBackup)) prefs.lastBackup = o.lastBackup;
         if (typeof o.lockHidden === "boolean") prefs.lockHidden = o.lockHidden;
+        if (typeof o.hideCodes === "boolean") prefs.hideCodes = o.hideCodes;
+        if (typeof o.clearClipboard === "boolean") prefs.clearClipboard = o.clearClipboard;
         if (Number.isInteger(o.changes) && o.changes >= 0) prefs.changes = o.changes;
         if (Number.isInteger(o.nudgeHiddenAt)) prefs.nudgeHiddenAt = o.nudgeHiddenAt;
       } catch (e) {}
@@ -167,6 +174,8 @@
     var g = cleanGroup(o.group);
     if (g) a.group = g;
     if (o.fav === true) a.fav = true;
+    /* A website that doesn't parse is dropped rather than losing the whole key. */
+    try { var site = normSite(o.site); if (site) a.site = site; } catch (e) {}
     return a;
   }
   function sanitizeAccounts(arr) {
@@ -241,37 +250,76 @@
   }
 
   /* ---------- passphrase strength ---------- */
-  var COMMON = ["password", "passphrase", "123456", "qwerty", "letmein", "welcome", "iloveyou", "admin", "monkey", "dragon", "abc123", "111111", "keyring", "authenticator"];
-  function strengthOf(p) {
-    if (!p) return { level: 0, bits: 0 };
-    var pool = 0;
-    if (/[a-z]/.test(p)) pool += 26;
-    if (/[A-Z]/.test(p)) pool += 26;
-    if (/[0-9]/.test(p)) pool += 10;
-    if (/[^A-Za-z0-9]/.test(p)) pool += 33;
-    var bits = p.length * Math.log2(Math.max(pool, 2));
-    var uniq = new Set(p.toLowerCase()).size;
-    if (uniq < p.length / 3) bits *= 0.5;
-    var low = p.toLowerCase();
-    if (COMMON.some(function (w) { return low.indexOf(w) >= 0; })) bits = Math.min(bits, 40);
-    if (/^(.)\1*$/.test(p) || /^(0123456789|abcdefghij|qwertyuiop)/i.test(p)) bits = 10;
-    var level = bits < 50 ? 1 : bits < 65 ? 2 : bits < 85 ? 3 : 4;
-    return { level: level, bits: bits };
+  /* zxcvbn-ts is about 1.8 MB, so it loads only when someone chooses a new passphrase. */
+  var strengthLoad = null;
+  function loadStrength() {
+    if (zxcvbnReady()) return Promise.resolve();
+    if (strengthLoad) return strengthLoad;
+    strengthLoad = Promise.all(["core", "language-common", "language-en"].map(function (n) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = "/assets/vendor/zxcvbn-ts/" + n + ".js";
+        s.async = false;
+        s.onload = resolve;
+        s.onerror = function () { s.remove(); reject(new Error(n)); };
+        document.head.append(s);
+      });
+    })).catch(function () {
+      strengthLoad = null;
+      throw uerr("The passphrase checker didn't load. Check your connection and reload the page.");
+    });
+    return strengthLoad;
   }
-  var STRENGTH_TEXT = ["", "Too weak. Add more words or characters.", "Fair. Another word or two would help.", "Good.", "Strong."];
-  function showStrength() {
-    var p = $("#pass").value, s = strengthOf(p);
-    $("#meter").setAttribute("data-level", String(s.level));
-    $("#meter span").style.width = Math.min(100, s.level * 25) + "%";
-    $("#strength").textContent = !p ? "Tip: four or more random words make a strong, memorable passphrase."
-      : p.length < MIN_PASS ? (MIN_PASS - p.length) + " more characters needed." : STRENGTH_TEXT[s.level];
+  var STRENGTH_TEXT = ["", "Too easy to guess. Add more words.", "Almost there. Add another word or two.", "Good.", "Strong."];
+  /* The two places where a new passphrase is chosen: creating a vault, and Settings. */
+  var NEW_PASS = {
+    create: { input: "#pass", confirm: "#pass2", meter: "#meter", text: "#strength", box: "#suggestBox", out: "#suggestText" },
+    change: { input: "#sNew", confirm: "#sNew2", meter: "#sMeter", text: "#sStrength", box: "#sSuggestBox", out: "#sSuggestText" }
+  };
+  function setMeter(f, level, text) {
+    $(f.meter).setAttribute("data-level", String(level));
+    $(f.meter + " span").style.width = Math.min(100, level * 25) + "%";
+    $(f.text).textContent = text;
   }
-  function checkNewPass(p, p2) {
+  function showStrength(f) {
+    var p = $(f.input).value;
+    if (!p) { setMeter(f, 0, "Tip: five or more random words make a strong, memorable passphrase. Suggest a passphrase picks them for you."); return; }
+    if (!zxcvbnReady()) {
+      setMeter(f, 0, "Checking…");
+      loadStrength().then(function () { showStrength(f); }, function (e) { setMeter(f, 0, e.message); });
+      return;
+    }
+    var s = passphraseStrength(p);
+    var text = p.length < MIN_PASS ? (MIN_PASS - p.length) + " more characters needed."
+      : STRENGTH_TEXT[s.level] + (s.level < 3 && s.warning ? " " + s.warning : "");
+    setMeter(f, p.length < MIN_PASS ? Math.min(s.level, 1) : s.level, text);
+  }
+  function clearSuggestion(f) { $(f.box).hidden = true; $(f.out).textContent = ""; }
+  async function suggestPassphrase(f) {
+    try { await loadStrength(); } catch (e) { setMeter(f, 0, e.message); return; }
+    var p = generatePassphrase();
+    $(f.input).value = p; $(f.confirm).value = p;
+    $(f.out).textContent = p;
+    $(f.box).hidden = false;
+    showStrength(f);
+  }
+  async function checkNewPass(p, p2) {
     if (p.length < MIN_PASS) throw uerr("Use at least " + MIN_PASS + " characters.");
-    if (strengthOf(p).level < 2) throw uerr("That passphrase is too easy to guess. Add more words or characters.");
+    await loadStrength();
+    if (!passphraseStrength(p).ok) throw uerr("That passphrase is too easy to guess. Add more words, or use Suggest a passphrase.");
     if (p !== p2) throw uerr("The two passphrases don't match.");
   }
-  $("#pass").addEventListener("input", function () { if (mode === "create") showStrength(); });
+  $("#pass").addEventListener("input", function () {
+    if (mode !== "create") return;
+    if ($("#pass").value !== $("#suggestText").textContent) clearSuggestion(NEW_PASS.create);
+    showStrength(NEW_PASS.create);
+  });
+  $("#sNew").addEventListener("input", function () {
+    if ($("#sNew").value !== $("#sSuggestText").textContent) clearSuggestion(NEW_PASS.change);
+    showStrength(NEW_PASS.change);
+  });
+  $("#suggestBtn").addEventListener("click", function () { suggestPassphrase(NEW_PASS.create); });
+  $("#sSuggestBtn").addEventListener("click", function () { suggestPassphrase(NEW_PASS.change); });
 
   /* ---------- views ---------- */
   var lockView = $("#lockView"), appView = $("#appView");
@@ -296,7 +344,8 @@
     $("#lockForm").hidden = dmg;
     $("#pass2Wrap").hidden = !create;
     $("#strengthWrap").hidden = !create;
-    if (create) showStrength();
+    clearSuggestion(NEW_PASS.create);
+    if (create) showStrength(NEW_PASS.create);
     $("#pass").autocomplete = create ? "new-password" : "current-password";
     $("#pass2").required = create;
     $("#lockTitle").textContent = create ? "Create your vault" : dmg ? "Vault can't be read" : "Unlock your vault";
@@ -338,6 +387,7 @@
       if ("value" in el) el.value = ""; else el.textContent = "";
     });
     $("#cResult").hidden = true; $("#cResult").replaceChildren();
+    clearSuggestion(NEW_PASS.create); clearSuggestion(NEW_PASS.change);
     $("#demoBar").hidden = true;
   }
 
@@ -360,7 +410,7 @@
     setBusy(true);
     try {
       if (mode === "create") {
-        checkNewPass(pass, $("#pass2").value);
+        await checkNewPass(pass, $("#pass2").value);
         var salt = crypto.getRandomValues(new Uint8Array(16));
         var key = await deriveKey(pass, salt, PBKDF_ITER);
         S.demo = false;
@@ -462,9 +512,9 @@
     ring.innerHTML = '<svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="trk" cx="18" cy="18" r="15"/><circle class="arc" cx="18" cy="18" r="15" transform="rotate(-90 18 18)"/></svg>';
     var sec = h("span", { class: "sec", text: "" });
     ring.append(sec);
-    var digits = h("span", { class: "digits", text: "••• •••" });
+    var digits = h("span", { class: "digits", text: maskCode(a.digits) });
     var next = h("span", { class: "next", hidden: true });
-    var btn = h("button", { class: "code", type: "button", "aria-label": "Copy code for " + name }, digits, next);
+    var btn = h("button", { class: "code", type: "button", "aria-label": (prefs.hideCodes ? "Show and copy code for " : "Copy code for ") + name }, digits, next);
     var star = h("button", { class: "icon star" + (a.fav ? " on" : ""), type: "button", "aria-pressed": a.fav ? "true" : "false", "aria-label": "Favorite " + name });
     star.innerHTML = STAR;
     var edit = h("button", { class: "icon edit", type: "button", "aria-label": "Edit " + name });
@@ -474,11 +524,12 @@
     var who = h("div", { class: "who" }, h("span", { class: "issuer", text: name }));
     var sub = [];
     if (a.issuer && a.label) sub.push(h("span", { class: "label", text: a.label }));
+    if (a.site) sub.push(h("span", { class: "site", title: "Only enter this code on " + a.site, text: a.site }));
     if (a.group) sub.push(h("span", { class: "tag", text: a.group }));
-    if (sub.length) who.append(h("span", { class: "sub" }, sub[0], sub[1] || null));
-    var el = h("li", { class: "row" }, mono, who, btn, ring, star, edit);
+    if (sub.length) who.append(h.apply(null, ["span", { class: "sub" }].concat(sub)));
+    var el = h("li", { class: "row" + (prefs.hideCodes ? " masked" : "") }, mono, who, btn, ring, star, edit);
     var r = {
-      el: el, a: a, counter: -1, nextCounter: -1, code: "", urgent: false,
+      el: el, a: a, counter: -1, nextCounter: -1, code: "", urgent: false, shown: false, revealUntil: 0,
       digits: digits, next: next, sec: sec, arc: ring.querySelector(".arc")
     };
     btn.addEventListener("click", function () { copyCode(r); });
@@ -502,7 +553,7 @@
   function matches(a, q) {
     if (filter === "fav" && !a.fav) return false;
     if (filter.indexOf("g:") === 0 && a.group !== filter.slice(2)) return false;
-    return !q || (a.issuer + " " + a.label + " " + (a.group || "")).toLowerCase().indexOf(q) >= 0;
+    return !q || (a.issuer + " " + a.label + " " + (a.group || "") + " " + (a.site || "")).toLowerCase().indexOf(q) >= 0;
   }
 
   function renderChips() {
@@ -539,7 +590,7 @@
     ul.hidden = list.length === 0;
     $("#empty").hidden = S.accounts.length > 0;
     $("#noMatch").hidden = !(S.accounts.length > 0 && list.length === 0);
-    $("#count").textContent = plural(S.accounts.length, "key", "keys") + (S.accounts.length ? " · click a code to copy it" : "");
+    $("#count").textContent = plural(S.accounts.length, "key", "keys") + (S.accounts.length ? (prefs.hideCodes ? " · click a code to show and copy it" : " · click a code to copy it") : "");
     $("#btnBackup").disabled = S.demo;
     $("#btnBackup").title = S.demo ? "Backups are off in the demo" : "";
     renderFoot();
@@ -559,21 +610,68 @@
     foot.append(b);
   }
 
+  /* Shows a hidden code until its period ends, or through the next period when the next code is already showing. */
+  function reveal(r) {
+    var now = Date.now(), ms = r.a.period * 1000;
+    var end = (Math.floor(now / ms) + 1) * ms;
+    if (end - now <= 7000) end += ms;
+    r.revealUntil = end;
+    updateRow(r, now);
+  }
   async function copyCode(r) {
+    if (prefs.hideCodes) reveal(r);
     if (!r.code) return;
+    var where = r.a.site ? " Only enter it on " + r.a.site + "." : "";
     try {
       await navigator.clipboard.writeText(r.code);
-      toast("Copied " + groupCode(r.code) + " for " + nameOf(r.a));
+      toast("Copied " + groupCode(r.code) + " for " + nameOf(r.a) + "." + where);
+      scheduleClipboardClear(r.code);
     } catch (e) {
       var rg = document.createRange();
       rg.selectNodeContents(r.digits);
       var sel = getSelection();
       sel.removeAllRanges(); sel.addRange(rg);
-      toast("Selected. Press Ctrl+C or ⌘C to copy.");
+      toast("Selected. Press Ctrl+C or ⌘C to copy." + where);
     }
     r.el.classList.add("flash");
     setTimeout(function () { r.el.classList.remove("flash"); }, 500);
   }
+
+  /* ---------- clipboard clearing ---------- */
+  /*
+   * 30 seconds after a copy, the clipboard is overwritten if it may still hold the code.
+   * Browsers only allow this while the page has focus. If you left the page in between, you may have
+   * copied something else since, so the clipboard is only cleared when the browser lets the page
+   * read it without asking and it still holds the code. Clipboard history on the device isn't reached.
+   */
+  var clip = null, clipTimer = 0;
+  function scheduleClipboardClear(code) {
+    clearTimeout(clipTimer);
+    clip = null;
+    if (!prefs.clearClipboard || S.demo) return;
+    clip = { code: code, due: Date.now() + CLIP_CLEAR_MS, left: false };
+    clipTimer = setTimeout(clearClipboard, CLIP_CLEAR_MS);
+  }
+  /* true or false when the page may read the clipboard without a prompt, null when it can't tell. */
+  async function clipboardHolds(code) {
+    try {
+      if (!navigator.permissions || !navigator.clipboard.readText) return null;
+      var st = await navigator.permissions.query({ name: "clipboard-read" });
+      if (st.state !== "granted") return null;
+      return (await navigator.clipboard.readText()) === code;
+    } catch (e) { return null; }
+  }
+  async function clearClipboard() {
+    var c = clip;
+    if (!c || Date.now() < c.due || !document.hasFocus()) return;
+    var holds = await clipboardHolds(c.code);
+    if (clip !== c) return;
+    if (holds === false || (holds === null && c.left)) { clip = null; return; }
+    try { await navigator.clipboard.writeText(""); clip = null; } catch (e) {}
+  }
+  addEventListener("blur", function () { if (clip) clip.left = true; });
+  document.addEventListener("visibilitychange", function () { if (clip && document.hidden) clip.left = true; });
+  addEventListener("focus", function () { if (clip) clearClipboard(); });
 
   $("#q").addEventListener("input", render);
   $("#q").addEventListener("keydown", function (ev) {
@@ -603,6 +701,7 @@
     }
   }
 
+  function maskCode(digits) { return groupCode("•".repeat(digits)); }
   async function updateRow(r, now) {
     var a = r.a, sec = now / 1000, period = a.period;
     var rem = period - (sec % period);
@@ -611,6 +710,7 @@
     r.sec.textContent = String(Math.ceil(rem));
     var urgent = rem <= 5;
     if (urgent !== r.urgent) { r.urgent = urgent; r.el.classList.toggle("urgent", urgent); }
+    var shown = !prefs.hideCodes || now < r.revealUntil;
     var key;
     if (r.counter !== counter) {
       r.counter = counter;
@@ -618,10 +718,16 @@
       var code = await hotpFromKey(key, counter, a.digits);
       if (!S.open || r.counter !== counter) return;
       r.code = code;
-      r.digits.textContent = groupCode(code);
+      r.shown = !shown;
     }
-    if (rem > 7) {
-      if (!r.next.hidden) r.next.hidden = true;
+    if (r.shown !== shown) {
+      r.shown = shown;
+      r.digits.textContent = shown ? groupCode(r.code) : maskCode(a.digits);
+      r.el.classList.toggle("masked", !shown);
+      r.nextCounter = -1;
+    }
+    if (rem > 7 || !shown) {
+      if (!r.next.hidden) { r.next.hidden = true; r.next.textContent = ""; }
       r.nextCounter = -1;
     } else if (r.nextCounter !== counter + 1) {
       r.nextCounter = counter + 1;
@@ -1078,7 +1184,7 @@
     if (!a) return;
     editId = id;
     fillGroupList();
-    $("#eIssuer").value = a.issuer; $("#eLabel").value = a.label;
+    $("#eIssuer").value = a.issuer; $("#eLabel").value = a.label; $("#eSite").value = a.site || "";
     $("#eGroup").value = a.group || ""; $("#eFav").checked = !!a.fav;
     $("#eSpec").textContent = a.algo + " · " + a.digits + " digits · " + a.period + " second window · added " + fmtDate(a.added);
     $("#eSecret").hidden = true; $("#eSecret").textContent = "";
@@ -1100,9 +1206,12 @@
     if (!a) return;
     var issuer = $("#eIssuer").value.trim(), label = $("#eLabel").value.trim();
     if (!issuer && !label) { $("#editErr").textContent = "Enter a service name or an account."; return; }
+    var site;
+    try { site = normSite($("#eSite").value); } catch (x) { $("#editErr").textContent = x.message; return; }
     var group = cleanGroup($("#eGroup").value), fav = $("#eFav").checked;
-    var changed = a.issuer !== issuer || a.label !== label || (a.group || "") !== group || !!a.fav !== fav;
+    var changed = a.issuer !== issuer || a.label !== label || (a.site || "") !== site || (a.group || "") !== group || !!a.fav !== fav;
     a.issuer = issuer; a.label = label;
+    if (site) a.site = site; else delete a.site;
     if (group) a.group = group; else delete a.group;
     if (fav) a.fav = true; else delete a.fav;
     if (changed) { await persist(); noteChange(); }
@@ -1125,8 +1234,12 @@
   $("#btnSettings").addEventListener("click", function () {
     $("#sLock").value = String(prefs.autolock);
     $("#sHidden").checked = prefs.lockHidden;
+    $("#sMask").checked = prefs.hideCodes;
+    $("#sClip").checked = prefs.clearClipboard;
     $("#sErr").textContent = ""; $("#sOk").textContent = "";
     $("#sNew").value = ""; $("#sNew2").value = ""; $("#sErase").value = ""; $("#sEraseBtn").disabled = true;
+    clearSuggestion(NEW_PASS.change);
+    if (!S.demo) showStrength(NEW_PASS.change);
     $("#setDemoNote").hidden = !S.demo;
     $("#setPass").hidden = S.demo;
     $("#setErase").hidden = S.demo;
@@ -1134,6 +1247,11 @@
   });
   $("#sLock").addEventListener("change", function () { prefs.autolock = Number($("#sLock").value); savePrefs(); lastActive = Date.now(); });
   $("#sHidden").addEventListener("change", function () { prefs.lockHidden = $("#sHidden").checked; savePrefs(); });
+  $("#sMask").addEventListener("change", function () { prefs.hideCodes = $("#sMask").checked; savePrefs(); render(); });
+  $("#sClip").addEventListener("change", function () {
+    prefs.clearClipboard = $("#sClip").checked; savePrefs();
+    if (!prefs.clearClipboard) { clearTimeout(clipTimer); clip = null; }
+  });
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden || !prefs.lockHidden || !S.open) return;
     if (S.demo) exitDemo("The demo closed when you switched away.");
@@ -1145,7 +1263,7 @@
     var err = $("#sErr"), ok = $("#sOk");
     err.textContent = ""; ok.textContent = "";
     var p1 = $("#sNew").value;
-    try { checkNewPass(p1, $("#sNew2").value); } catch (x) { err.textContent = x.message; return; }
+    try { await checkNewPass(p1, $("#sNew2").value); } catch (x) { err.textContent = x.message; return; }
     try {
       var salt = crypto.getRandomValues(new Uint8Array(16));
       S.key = await deriveKey(p1, salt, PBKDF_ITER);
@@ -1153,6 +1271,7 @@
       await persist();
       noteChange();
       $("#sNew").value = ""; $("#sNew2").value = "";
+      clearSuggestion(NEW_PASS.change); showStrength(NEW_PASS.change);
       ok.textContent = "Passphrase changed. Save a new backup: older backups still need the old passphrase.";
     } catch (e) { err.textContent = "Couldn't change the passphrase. Try again."; }
   });

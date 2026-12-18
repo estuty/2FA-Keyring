@@ -1,0 +1,12 @@
+{
+  "name": "2fa-keyring",
+  "private": true,
+  "description": "Deploy tooling only. The site itself has no build step and no npm dependencies.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node tests/run.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.151.1"
+  }
+}
