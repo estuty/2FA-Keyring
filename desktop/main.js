@@ -151,8 +151,12 @@ async function smokeTest(win) {
   try {
     await new Promise(r => win.webContents.once("did-finish-load", r));
     await new Promise(r => setTimeout(r, 1500));
-    const shot = await win.webContents.capturePage();
-    if (!shot.isEmpty()) fs.writeFileSync(SMOKE_OUT.replace(/\.json$/, "") + ".png", shot.toPNG());
+    let screenshot = "saved";
+    try { // a picture for people reviewing the build; some CI machines can't capture a hidden window
+      const shot = await win.webContents.capturePage();
+      if (shot.isEmpty()) screenshot = "empty";
+      else fs.writeFileSync(SMOKE_OUT.replace(/\.json$/, "") + ".png", shot.toPNG());
+    } catch (e) { screenshot = "unavailable: " + e.message; }
     const page = await win.webContents.executeJavaScript(`(async () => {
       const $ = s => document.querySelector(s);
       let storage = false;
@@ -174,7 +178,7 @@ async function smokeTest(win) {
         build: ($(".build") || {}).textContent, hasNode: typeof require !== "undefined" || typeof process !== "undefined"
       };
     })()`);
-    const result = Object.assign({ opened, platform: process.platform, arch: process.arch, electron: process.versions.electron }, page);
+    const result = Object.assign({ opened, screenshot, platform: process.platform, arch: process.arch, electron: process.versions.electron }, page);
     result.ok = page.origin === P.ORIGIN && page.path === "/app/" && page.secureContext && page.storage && page.networkBlocked &&
       page.aesRoundTrip && !page.blockedMessageShown && page.demoVaultShown && page.demoKeys >= 6 && !page.hasNode &&
       opened.includes(P.SITE + "/guides/");

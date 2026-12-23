@@ -35,6 +35,8 @@ function copy(rel) {
 }
 
 function commit() {
+  // On a pull request, GITHUB_SHA is a temporary merge commit, so the workflow passes the branch commit.
+  if (process.env.BUILD_COMMIT) return process.env.BUILD_COMMIT;
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
   try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).trim(); } catch (e) { return ""; }
 }

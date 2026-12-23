@@ -86,6 +86,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Copy the vault page into the app
+        env:
+          BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/stage.js
 
       - name: Build
