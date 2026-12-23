@@ -2,11 +2,11 @@
 
 All notable changes to 2FA Keyring. Versions follow [semantic versioning](https://semver.org/). The site footer shows the exact version and commit that is deployed.
 
-## 1.2.0 (unreleased)
+## 1.2.0 (2026-12-23)
 
 ### Added
 - **Desktop app:** a portable 2FA Keyring for Windows (single `.exe` or `.zip`), macOS (`.dmg` or `.zip`, Apple silicon and Intel) and Linux (`.AppImage`). It runs the vault page bundled inside the app instead of loading it from the website, keeps the same vault and backup format, and adds a sandboxed window that can't leave the vault page, no permissions beyond the clipboard, and Electron fuses that block running it as Node.js or with debugging switches. An optional `2FA-Keyring-Data` folder next to the app keeps the vault with it, for example on a USB drive. Builds aren't code-signed yet. See `desktop/README.md`.
-- **Desktop builds in CI:** `.github/workflows/desktop.yml` builds each system on its own runner, starts every build once to check it works, and keeps the downloads with their SHA-256 hashes. It doesn't publish releases.
+- **Desktop builds in CI:** `.github/workflows/desktop.yml` builds each system on its own runner, starts every build once to check it works, and keeps the downloads with their SHA-256 hashes. Pushing a version tag runs `.github/workflows/desktop-release.yml`, which builds that version the same way and publishes a GitHub release with the downloads and `SHA256SUMS.txt`.
 
 ### Security
 - **Passphrase strength:** new passphrases are rated by the zxcvbn-ts estimator, which knows common passwords, words, names, dates and keyboard patterns, in place of the old character-type estimate. A passphrase needs zxcvbn's top score, so predictable choices like `Summer2024!!`, which the old meter rated "Good", are refused. The checker loads only when you create a vault or change the passphrase. Existing passphrases keep working.

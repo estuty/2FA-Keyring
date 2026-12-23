@@ -84,4 +84,4 @@ npm test               # unit tests, no Electron needed
 npm run dist           # builds for the system you're on, into dist/
 ```
 
-`scripts/stage.js` copies the vault page into `web/` before each run or build. `.github/workflows/desktop.yml` builds all three systems on their own GitHub runners, smoke-tests each build and keeps the downloads with their SHA-256 hashes as workflow artifacts for 14 days. It doesn't publish releases.
+`scripts/stage.js` copies the vault page into `web/` before each run or build. `.github/workflows/desktop.yml` builds all three systems on their own GitHub runners, smoke-tests each build and keeps the downloads with their SHA-256 hashes as workflow artifacts for 14 days. Releases come from `.github/workflows/desktop-release.yml`: pushing a tag like `v1.2.0` (matching `VERSION`, on `main`) rebuilds that version, checks every hash, and publishes a GitHub release with the downloads and `SHA256SUMS.txt`.

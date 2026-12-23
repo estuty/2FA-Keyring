@@ -1,6 +1,7 @@
 # Builds the portable desktop app on each system's own runner, starts every build once to check it
 # works (the smoke test), and keeps the downloads with their SHA-256 hashes as workflow artifacts.
-# It never publishes a release, signs with a paid certificate, or deploys anything.
+# It never publishes a release, signs with a paid certificate, or deploys anything. Releases are
+# made by desktop-release.yml, which runs this workflow for a version tag and attaches the files.
 #
 #   Windows: 2FA-Keyring-<version>-windows-x64-portable.exe (single file) and -windows-x64.zip
 #   macOS:   2FA-Keyring-<version>-macos-arm64 / -x64 .dmg and .zip
@@ -26,6 +27,7 @@ on:
       - "_headers"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
+  workflow_call: # used by desktop-release.yml to build a tagged version
 
 permissions:
   contents: read
