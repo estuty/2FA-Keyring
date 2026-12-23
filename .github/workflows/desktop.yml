@@ -126,7 +126,16 @@ jobs:
           done
 
       - name: Hashes
-        run: node scripts/hashes.js dist
+        run: |
+          node scripts/hashes.js dist
+          # One folder per system: the downloads and SHA256SUMS.txt at the top, smoke-test reports in smoke/.
+          mkdir -p out
+          for f in dist/2FA-Keyring-*; do
+            case "$f" in *.exe|*.zip|*.dmg|*.AppImage) cp "$f" out/ ;; esac
+          done
+          cp dist/SHA256SUMS.txt out/
+          cp -r smoke out/
+          (cd out && node ../scripts/hashes.js . --check)
 
       - name: Keep the downloads, hashes and smoke-test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -134,10 +143,7 @@ jobs:
           name: 2FA-Keyring-${{ matrix.name }}
           retention-days: 14
           if-no-files-found: error
-          path: |
-            desktop/dist/2FA-Keyring-*
-            desktop/dist/SHA256SUMS.txt
-            desktop/smoke/
+          path: desktop/out/
 
   hashes:
     needs: build
