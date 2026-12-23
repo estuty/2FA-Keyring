@@ -1,0 +1,23 @@
+{
+  "name": "2fa-keyring-desktop",
+  "productName": "2FA Keyring",
+  "version": "1.2.0",
+  "private": true,
+  "description": "2FA Keyring as a desktop app for Windows, macOS and Linux",
+  "author": "2FA Keyring",
+  "license": "MIT",
+  "homepage": "https://2fa-keyring.com",
+  "main": "main.js",
+  "desktopName": "2fa-keyring.desktop",
+  "scripts": {
+    "test": "node tests/run.js",
+    "stage": "node scripts/stage.js",
+    "start": "node scripts/stage.js && electron .",
+    "dist": "node scripts/stage.js && electron-builder --publish never",
+    "smoke": "node scripts/smoke.js"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

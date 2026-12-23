@@ -106,7 +106,7 @@ jobs:
           }
           fail=0
           check "security headers present on /app/" has_headers || fail=1
-          for f in README.md SECURITY.md LICENSE VERSION CHANGELOG.md wrangler.jsonc package.json package-lock.json _headers _redirects .assetsignore tests/run.js .github/workflows/deploy-cloudflare.yml; do
+          for f in README.md SECURITY.md LICENSE VERSION CHANGELOG.md wrangler.jsonc package.json package-lock.json _headers _redirects .assetsignore tests/run.js .github/workflows/deploy-cloudflare.yml desktop/package.json desktop/main.js desktop/README.md; do
             check "/$f is not served" test "$(code "/$f")" = 404 || fail=1
           done
           check "security.txt is published" test "$(code /.well-known/security.txt)" = 200 || fail=1

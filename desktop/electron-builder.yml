@@ -1,0 +1,67 @@
+# Packaging for the 2FA Keyring desktop app. Run `npm run dist` in desktop/ (or see
+# .github/workflows/desktop.yml, which builds all three systems on their own runners).
+# Every build is portable: nothing to install, nothing written outside the app's own data folder.
+appId: com.2fa-keyring.desktop
+productName: 2FA Keyring
+copyright: Copyright (c) 2FA Keyring contributors. MIT License.
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - main.js
+  - lib/**
+  - web/**
+  - package.json
+asar: true
+npmRebuild: false
+nodeGypRebuild: false
+publish: null
+
+# Electron fuses, set in the packaged binary itself so they can't be changed at run time.
+electronFuses:
+  runAsNode: false                            # the app can't be started as a plain Node.js
+  enableNodeOptionsEnvironmentVariable: false # NODE_OPTIONS is ignored
+  enableNodeCliInspectArguments: false        # --inspect and friends are ignored
+  enableEmbeddedAsarIntegrityValidation: true # app code checked against its hash (macOS and Windows)
+  onlyLoadAppFromAsar: true                   # only the bundled app.asar can run
+  enableCookieEncryption: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false     # file:// gets no special powers
+
+win:
+  target:
+    - target: portable   # one .exe that runs without installing
+      arch: [x64]
+    - target: zip        # the same app as a folder, starts faster than the single .exe
+      arch: [x64]
+  artifactName: 2FA-Keyring-${version}-windows-${arch}.${ext}
+portable:
+  artifactName: 2FA-Keyring-${version}-windows-${arch}-portable.${ext}
+  requestExecutionLevel: user
+
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  category: public.app-category.utilities
+  artifactName: 2FA-Keyring-${version}-macos-${arch}.${ext}
+  # Ad-hoc signature only (needed to run on Apple silicon). Not a Developer ID signature, so
+  # Gatekeeper warns on first open. See desktop/README.md.
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+dmg:
+  artifactName: 2FA-Keyring-${version}-macos-${arch}.${ext}
+  writeUpdateInfo: false
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Utility
+  executableName: 2fa-keyring
+  syncDesktopName: true
+  synopsis: Two-factor codes, encrypted on your device
+  artifactName: 2FA-Keyring-${version}-linux-${arch}.${ext}
