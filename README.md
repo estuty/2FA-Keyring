@@ -4,6 +4,7 @@ A free, open-source authenticator that runs in your browser. It shows live two-f
 
 - **Live site:** <https://2fa-keyring.com> · **Try the demo:** <https://2fa-keyring.com/app/#demo>
 - **Guides:** <https://2fa-keyring.com/guides/>
+- **Desktop app:** a portable build for Windows, macOS and Linux that runs the same vault from code bundled inside the app. See [`desktop/README.md`](desktop/README.md).
 - **Security model:** <https://2fa-keyring.com/security/> · **Reporting:** [`SECURITY.md`](SECURITY.md) · **Changes:** [`CHANGELOG.md`](CHANGELOG.md)
 
 ## Features
@@ -44,12 +45,13 @@ assets/chrome.css        Shared header and footer
 assets/og.png            Social preview image
 assets/fonts/, vendor/   Self-hosted fonts, jsQR and zxcvbn-ts, with their licenses
 tests/run.js             Unit tests (node tests/run.js)
+desktop/                 Portable desktop app (Electron) built from app/ and assets/, see desktop/README.md
 _headers, _redirects     Security headers and old-URL redirects for Cloudflare
 sitemap.xml, robots.txt  Search engine files
 .well-known/             security.txt (RFC 9116)
 wrangler.jsonc           Cloudflare Workers static-assets config
 .assetsignore            Repository files that aren't deployed
-.github/workflows/       Tests on every PR; verified deploy from main
+.github/workflows/       Tests on every PR; verified deploy from main; desktop builds with SHA-256 hashes
 VERSION, CHANGELOG.md    Release version and history
 package.json, package-lock.json  Pinned Wrangler version for deploys (the site has no build step)
 ```
