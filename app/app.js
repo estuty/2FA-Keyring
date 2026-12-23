@@ -743,7 +743,7 @@
     var out = fld(li, ".prev");
     var raw = fld(li, ".k-secret").value;
     var secret = normSecret(raw);
-    if (/^otpauth/i.test(raw.trim()) || secret.length < 8) { out.hidden = true; return; }
+    if (/^otpauth/i.test(raw.trim()) || microsoftActivationKind(raw) || secret.length < 8) { out.hidden = true; return; }
     var algo = fld(li, ".k-algo").value;
     var c = prevCache.get(li);
     try {
@@ -891,6 +891,8 @@
       readMigrationText();
       return;
     }
+    var ms = microsoftActivationKind(raw);
+    if (ms) { fld(li, ".entry-err").textContent = microsoftActivationMessage(ms); return; }
     if (!/^otpauth:\/\//i.test(raw)) return;
     try {
       var p = parseOtpauth(raw);
@@ -947,7 +949,7 @@
       if (isBlank(li)) return;
       try {
         var raw = fld(li, ".k-secret").value.trim();
-        if (/^otpauth:/i.test(raw)) parseOtpauth(raw);
+        if (/^otpauth:/i.test(raw) || microsoftActivationKind(raw)) parseOtpauth(raw);
         var a = makeAccount({
           issuer: fld(li, ".k-issuer").value, label: fld(li, ".k-label").value, secret: raw,
           algo: fld(li, ".k-algo").value, digits: fld(li, ".k-digits").value, period: fld(li, ".k-period").value,
@@ -1043,11 +1045,16 @@
       showMigrationReview();
       found = found.filter(function (u) { return !isMigrationUri(u); });
     }
+    var msKinds = found.map(microsoftActivationKind).filter(Boolean);
+    found = found.filter(function (u) { return !microsoftActivationKind(u); });
     if (found.length) {
       var ta = $("#lLinks");
       ta.value = (ta.value.trim() ? ta.value.trim() + "\n" : "") + found.join("\n");
     }
-    if (missed.length) err.textContent = "No QR code found in " + missed.join(", ") + ". Try a sharper, closer picture.";
+    var notes = [];
+    if (missed.length) notes.push("No QR code found in " + missed.join(", ") + ". Try a sharper, closer picture.");
+    if (msKinds.length) notes.push(microsoftActivationMessage(msKinds.every(function (k) { return k === msKinds[0]; }) ? msKinds[0] : "unknown"));
+    if (notes.length) err.textContent = notes.join(" ");
   });
 
   /* ---------- Google Authenticator import ---------- */
@@ -1089,6 +1096,8 @@
       var text;
       try { text = await decodeQr(files[i]); }
       catch (e) { problems.push(files[i].name + ": " + (e.user ? e.message : "couldn't be read")); continue; }
+      var msq = microsoftActivationKind(text);
+      if (msq) { problems.push(files[i].name + ": " + microsoftActivationMessage(msq)); continue; }
       if (!isMigrationUri(text)) {
         problems.push(files[i].name + ": this QR code isn't a Google Authenticator export. Use the \"Links or QR images\" tab for single accounts.");
         continue;
@@ -1105,6 +1114,8 @@
     if (!lines.length) { err.textContent = "Paste at least one otpauth-migration:// link."; return; }
     var problems = [];
     lines.forEach(function (l, i) {
+      var msl = microsoftActivationKind(l);
+      if (msl) { problems.push("Line " + (i + 1) + ": " + microsoftActivationMessage(msl)); return; }
       if (!isMigrationUri(l)) { problems.push("Line " + (i + 1) + " isn't a Google Authenticator export link."); return; }
       var r = addMigrationUri(l);
       if (!r.ok) problems.push("Line " + (i + 1) + ": " + r.msg);

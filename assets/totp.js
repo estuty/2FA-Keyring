@@ -55,11 +55,42 @@ function groupCode(code) {
   return code.slice(0, k) + " " + code.slice(k);
 }
 
+/*
+ * Microsoft Authenticator activation links (and the QR codes that hold them) only work in
+ * Microsoft's own app: they carry a one-time activation code, not a TOTP secret.
+ * Returns "personal", "work" or "unknown" for such a link, or "" for anything else.
+ */
+const MS_HOSTS = ["login.microsoftonline.com", "login.microsoft.com", "login.live.com", "account.live.com"];
+function microsoftActivationKind(text) {
+  const s = String(text || "").trim();
+  if (/^phonefactor:\/\//i.test(s)) return "work";
+  if (!/^https:\/\//i.test(s)) return "";
+  let u;
+  try { u = new URL(s); } catch (e) { return ""; }
+  const host = u.hostname.toLowerCase(), path = u.pathname.toLowerCase();
+  if (host === "mobileappcommunicator.auth.microsoft.com") return "work";
+  if (MS_HOSTS.indexOf(host) < 0 || !/authenticatorapp\/activate/.test(path)) return "";
+  const type = (u.searchParams.get("accountType") || u.searchParams.get("accounttype") || "").toLowerCase();
+  if (type === "msa") return "personal";
+  return type ? "work" : "unknown";
+}
+
+function microsoftActivationMessage(kind) {
+  const choice = kind === "personal" ? '"Set up a different Authenticator app"'
+    : kind === "work" ? '"I want to use a different authenticator app"'
+    : '"Set up a different Authenticator app" (on work or school accounts, "I want to use a different authenticator app")';
+  return "That's a Microsoft Authenticator activation link, and only Microsoft's own app can use it. " +
+    "In Microsoft's setup, go back a step or start adding an authenticator app again, and choose " + choice + ". " +
+    "Then add the QR code it shows, or the secret key it gives if the code won't scan.";
+}
+
 function parseOtpauth(uri) {
   const s = String(uri || "").trim();
   if (/^otpauth-migration:\/\//i.test(s)) {
     throw uerr("That is a Google Authenticator export code. Add each service with its own setup key or link instead.");
   }
+  const ms = microsoftActivationKind(s);
+  if (ms) throw uerr(microsoftActivationMessage(ms));
   const m = /^otpauth:\/\/(totp|hotp)\/([^?]*)\??(.*)$/i.exec(s);
   if (!m) throw uerr("That isn't an otpauth:// link.");
   if (m[1].toLowerCase() === "hotp") throw uerr("Counter-based (HOTP) keys aren't supported. Only time-based keys are.");
