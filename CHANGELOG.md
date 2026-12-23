@@ -14,6 +14,7 @@ All notable changes to 2FA Keyring. Versions follow [semantic versioning](https:
 - **Pinned deploy tool:** Wrangler is installed from `package-lock.json` with `npm ci`, so every package is checked against a recorded hash, instead of being resolved fresh by `npx` on each deploy. Pull requests run a dry-run deploy to check it.
 
 ### Changed
+- Add keys: pasting a Microsoft Authenticator activation link, or a picture of its QR code, now explains that only Microsoft's own app can use it and how to get a normal QR code or secret key from Microsoft instead of saying "That isn't an otpauth:// link." Other links in the same paste are still added.
 - Security page: recommends a separate browser profile without other extensions for the vault, and describes the new defaults and clipboard behavior.
 - README: deploy token instructions use a custom token limited to Workers Scripts: Edit on one account, with an expiry date.
 

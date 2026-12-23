@@ -9,7 +9,7 @@ const A = path.join(__dirname, "..", "assets");
 for (const n of ["core", "language-common", "language-en"]) vm.runInThisContext(fs.readFileSync(path.join(A, "vendor", "zxcvbn-ts", n + ".js"), "utf8"));
 vm.runInThisContext(fs.readFileSync(path.join(A, "totp.js"), "utf8") + "\n" + fs.readFileSync(path.join(A, "migration.js"), "utf8") +
   "\n" + fs.readFileSync(path.join(A, "checks.js"), "utf8") +
-  "\nglobalThis.K={totpAt,base32Encode,base32Decode,parseOtpauth,parseMigrationUri,MigrationCollector,isMigrationUri," +
+  "\nglobalThis.K={totpAt,base32Encode,base32Decode,parseOtpauth,microsoftActivationKind,parseMigrationUri,MigrationCollector,isMigrationUri," +
   "passphraseStrength,generatePassphrase,passphraseWords,randomBelow,normSite,zxcvbnReady,PASS_MIN,PASS_WORDS};");
 const K = globalThis.K;
 let pass = 0, fail = 0;
@@ -57,6 +57,36 @@ const S3 = Buffer.from("12345678901234567890123456789012");    // RFC 6238 SHA-2
   const p = K.parseOtpauth("otpauth://totp/GitHub:you%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA256&digits=8&period=60");
   ok(p.issuer === "GitHub" && p.label === "you@example.com" && p.algo === "SHA256", "otpauth link parsed");
   throwsUser(() => K.parseOtpauth("otpauth://hotp/x?secret=AAAA"), "HOTP link rejected");
+
+  /* Microsoft Authenticator activation links (made-up codes) explain how to get a normal QR code */
+  const msPersonal = "https://login.microsoftonline.com/authenticatorApp/activateAccount?source=qrCode&accountType=msa&code=EXAMPLECODE123&uaid=0000example&expires=1700000000";
+  const msWork = "https://login.microsoftonline.com/authenticatorApp/activateAccount?accountType=aad&code=EXAMPLE";
+  const msNoType = "https://login.live.com/authenticatorapp/activateaccount?code=EXAMPLE";
+  const msPhonefactor = "phonefactor://activate_account?code=000000000&url=https%3A%2F%2Fmobileappcommunicator.auth.microsoft.com%2Factivate%2F000000000%2FWEU";
+  ok(K.microsoftActivationKind(msPersonal) === "personal", "Microsoft personal activation link recognised");
+  ok(K.microsoftActivationKind("  " + msWork + "  ") === "work", "Microsoft work activation link recognised");
+  ok(K.microsoftActivationKind(msNoType) === "unknown", "Microsoft activation link without account type recognised");
+  ok(K.microsoftActivationKind(msPhonefactor) === "work", "phonefactor activation QR recognised");
+  ok(K.microsoftActivationKind("https://mobileappcommunicator.auth.microsoft.com/activate/000000000/WEU") === "work", "activation service URL recognised");
+  for (const other of ["https://login.microsoftonline.com/common/oauth2/authorize", "https://login.microsoftonline.com.evil.example/authenticatorApp/activateAccount",
+    "http://login.microsoftonline.com/authenticatorApp/activateAccount", "https://example.com/authenticatorApp/activateAccount",
+    "otpauth://totp/Microsoft:you%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Microsoft", "JBSWY3DPEHPK3PXP", "not a link", ""]) {
+    ok(K.microsoftActivationKind(other) === "", "not a Microsoft activation link: " + other);
+  }
+  const msErr = (u) => { try { K.parseOtpauth(u); return null; } catch (e) { return e; } };
+  const ep = msErr(msPersonal), ew = msErr(msWork), eu = msErr(msNoType);
+  ok(ep && ep.user && /only Microsoft's own app/.test(ep.message) && /"Set up a different Authenticator app"/.test(ep.message) && !/work or school/.test(ep.message), "personal link gets personal steps");
+  ok(ew && ew.user && /"I want to use a different authenticator app"/.test(ew.message) && !/Set up a different/.test(ew.message), "work link gets work steps");
+  ok(eu && eu.user && /Set up a different Authenticator app/.test(eu.message) && /I want to use a different authenticator app/.test(eu.message), "unknown link gets both");
+  ok(!/EXAMPLECODE123/.test(ep.message), "message doesn't repeat the activation code");
+  throwsUser(() => K.parseOtpauth(msPhonefactor), "phonefactor link explained");
+  const plain = msErr("https://example.com/");
+  ok(plain && plain.message === "That isn't an otpauth:// link.", "other links keep the generic message");
+  /* a paste mixing a Microsoft link with normal links still reads the normal ones */
+  const mixed = ["otpauth://totp/GitHub:a?secret=JBSWY3DPEHPK3PXP&issuer=GitHub", msPersonal, "otpauth://totp/AWS:b?secret=GEZDGNBVGY3TQOJQ&issuer=AWS"];
+  const readOk = [], readErr = [];
+  for (const ln of mixed) { try { readOk.push(K.parseOtpauth(ln).issuer); } catch (e) { readErr.push(e.message); } }
+  ok(readOk.join() === "GitHub,AWS" && readErr.length === 1 && /Microsoft Authenticator/.test(readErr[0]), "other links in the same paste still read");
 
   /* Google Authenticator export: public sample */
   const pub = K.parseMigrationUri("otpauth-migration://offline?data=CjEKCkhlbGxvId6tvu8SGEV4YW1wbGU6YWxpY2VAZ29vZ2xlLmNvbRoHRXhhbXBsZTAC");
