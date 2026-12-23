@@ -1,5 +1,9 @@
-# Publishes a GitHub release of the desktop app when a version tag (v1.2.0) is pushed.
-# The tag must match VERSION and point at a commit on main. The builds come from desktop.yml,
+# Publishes a GitHub release of the desktop app. Two ways to start it:
+#   - Actions tab > Desktop release > Run workflow, on main, typing the version in VERSION (for example 1.2.0).
+#     The release creates the tag v<version> on the commit it built.
+#   - Or push a version tag (v1.2.0) yourself.
+# Either way the version must match VERSION, the commit must be on main, and the tag must not
+# already have a release. The builds come from desktop.yml,
 # run fresh for the tag (each started once to check it works), and are attached with SHA256SUMS.txt.
 # The release notes are the version's CHANGELOG.md section, plus the hashes.
 # Builds aren't code-signed; see desktop/README.md.
@@ -8,12 +12,22 @@ name: Desktop release
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, exactly as in the VERSION file (for example 1.2.0)"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+env:
+  # The tag this release uses: the pushed tag, or v + the version typed on the Run workflow form.
+  TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: desktop-release
   cancel-in-progress: false
 
 jobs:
@@ -25,12 +39,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Tag matches VERSION, is on main, and has CHANGELOG notes
+      - name: Version matches VERSION, is on main, has CHANGELOG notes and no release yet
         env:
-          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(cat VERSION)
-          [ "$TAG" = "v$version" ] || { echo "::error::Tag $TAG doesn't match VERSION $version"; exit 1; }
+          [ "$TAG" = "v$version" ] || { echo "::error::$TAG doesn't match VERSION $version"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run this from main, not $GITHUB_REF"; exit 1; }
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then echo "::error::Tag $TAG already exists"; exit 1; fi
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "::error::A release for $TAG already exists"; exit 1; fi
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$TAG isn't on main"; exit 1; }
           grep -q "^## $version (" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
           if grep -q "^## $version (unreleased)" CHANGELOG.md; then echo "::error::CHANGELOG.md still says $version is unreleased"; exit 1; fi
@@ -64,8 +83,6 @@ jobs:
           (cd release && sha256sum -c SHA256SUMS.txt)
           [ "$(ls release | grep -c '^2FA-Keyring-')" = 7 ] || { ls release; echo "::error::Expected 7 downloads"; exit 1; }
       - name: Release notes
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           version=${TAG#v}
           {
@@ -92,5 +109,10 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" release/* --verify-tag --title "2FA Keyring ${TAG#v}" --notes-file notes.md
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # Creates the tag on exactly the commit that was built and checked.
+            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "2FA Keyring ${TAG#v}" --notes-file notes.md
+          else
+            gh release create "$TAG" release/* --verify-tag --title "2FA Keyring ${TAG#v}" --notes-file notes.md
+          fi

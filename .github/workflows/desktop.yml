@@ -33,7 +33,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  # Includes the workflow name, so a release build (which runs this file from desktop-release.yml)
+  # never cancels or is cancelled by an ordinary build of the same branch.
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
